@@ -1,0 +1,11 @@
+{
+  "name": "Khmer Attendance Management System",
+  "description": "Modern Khmer workplace attendance system with Employee Self-Signup, Self-Service Portal, Shared QR Kiosk, GPS location verification, individual QR badges, HR dashboard, and CSV reports.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
