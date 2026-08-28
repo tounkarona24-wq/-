@@ -21,6 +21,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'chandara.sok@workplace.kh',
     gender: 'ប្រុស',
     avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2023-01-15',
     status: 'ACTIVE',
   },
@@ -34,6 +35,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'sreylin.chea@workplace.kh',
     gender: 'ស្រី',
     avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2023-03-10',
     status: 'ACTIVE',
   },
@@ -47,6 +49,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'vibol.heng@workplace.kh',
     gender: 'ប្រុស',
     avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2022-11-01',
     status: 'ACTIVE',
   },
@@ -60,6 +63,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'sophal.meas@workplace.kh',
     gender: 'ប្រុស',
     avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2023-06-20',
     status: 'ACTIVE',
   },
@@ -73,6 +77,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'reaksmey.keo@workplace.kh',
     gender: 'ស្រី',
     avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2024-02-01',
     status: 'ACTIVE',
   },
@@ -86,6 +91,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'sothea.oum@workplace.kh',
     gender: 'ប្រុស',
     avatarUrl: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2024-01-10',
     status: 'ACTIVE',
   },
@@ -99,6 +105,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'piseth.long@workplace.kh',
     gender: 'ប្រុស',
     avatarUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2024-05-15',
     status: 'ACTIVE',
   },
@@ -112,6 +119,7 @@ export const SEED_EMPLOYEES: Employee[] = [
     email: 'sreypov.pen@workplace.kh',
     gender: 'ស្រី',
     avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+    pinCode: '1234',
     joinedDate: '2024-04-01',
     status: 'ACTIVE',
   }
@@ -216,7 +224,20 @@ export class StorageService {
         localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(SEED_EMPLOYEES));
         return SEED_EMPLOYEES;
       }
-      return JSON.parse(data);
+      const list: Employee[] = JSON.parse(data);
+      // Ensure all employees have a default 4-digit PIN if not set
+      let needsSave = false;
+      const updatedList = list.map(emp => {
+        if (!emp.pinCode || emp.pinCode.trim() === '') {
+          needsSave = true;
+          return { ...emp, pinCode: '1234' };
+        }
+        return emp;
+      });
+      if (needsSave) {
+        localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(updatedList));
+      }
+      return updatedList;
     } catch {
       return SEED_EMPLOYEES;
     }
@@ -238,6 +259,20 @@ export class StorageService {
 
   static saveEmployees(employees: Employee[]): void {
     localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(employees));
+  }
+
+  static resetEmployeePin(id: string, newPin: string = '1234'): Employee {
+    const employees = this.getEmployees();
+    const index = employees.findIndex(e => e.id === id || e.empId === id);
+    if (index === -1) throw new Error('រកមិនឃើញបុគ្គលិកនេះទេ');
+    employees[index].pinCode = newPin;
+    this.saveEmployees(employees);
+    return employees[index];
+  }
+
+  static resetAllEmployeePins(defaultPin: string = '1234'): void {
+    const employees = this.getEmployees().map(e => ({ ...e, pinCode: defaultPin }));
+    this.saveEmployees(employees);
   }
 
   static addEmployee(emp: Omit<Employee, 'id'>): Employee {
@@ -318,7 +353,8 @@ export class StorageService {
       distanceMeters?: number;
       verified?: boolean;
     },
-    scanMethod: 'SHARED_STATION_QR' | 'EMPLOYEE_BADGE_QR' | 'MANUAL' = 'EMPLOYEE_BADGE_QR'
+    scanMethod: 'SHARED_STATION_QR' | 'EMPLOYEE_BADGE_QR' | 'MANUAL' = 'EMPLOYEE_BADGE_QR',
+    fallbackEmpId?: string
   ): {
     success: boolean;
     type: 'CHECK_IN' | 'CHECK_OUT' | 'ALREADY_COMPLETED' | 'NOT_FOUND' | 'ERROR';
@@ -329,15 +365,33 @@ export class StorageService {
     const employees = this.getEmployees();
     const cleanQuery = scannedText.trim();
 
-    // Support both direct ID ("EMP-001") and JSON payload format (e.g. {"empId":"EMP-001"})
+    // Support direct ID ("EMP-001"), JSON payload format ({"empId":"EMP-001"}), URL query params, or station QR code
     let targetEmpId = cleanQuery;
+    let actualScanMethod = scanMethod;
+
     try {
       if (cleanQuery.startsWith('{') && cleanQuery.endsWith('}')) {
         const parsed = JSON.parse(cleanQuery);
         if (parsed.empId) targetEmpId = parsed.empId;
+      } else if (cleanQuery.includes('action=self-checkin') || cleanQuery.includes('station=') || cleanQuery.includes('checkin?')) {
+        // Station QR code was scanned
+        if (cleanQuery.includes('empId=')) {
+          const match = cleanQuery.match(/[?&]empId=([^&]+)/i);
+          if (match && match[1]) {
+            targetEmpId = decodeURIComponent(match[1]);
+          }
+        } else if (fallbackEmpId) {
+          targetEmpId = fallbackEmpId;
+          actualScanMethod = 'SHARED_STATION_QR';
+        }
+      } else if (cleanQuery.includes('empId=')) {
+        const match = cleanQuery.match(/[?&]empId=([^&]+)/i);
+        if (match && match[1]) {
+          targetEmpId = decodeURIComponent(match[1]);
+        }
       }
     } catch {
-      // Not JSON, use raw text
+      // Not JSON/URL, use raw text
     }
 
     const employee = employees.find(

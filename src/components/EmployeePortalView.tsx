@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import QRCode from 'qrcode';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import confetti from 'canvas-confetti';
 import {
   Clock,
@@ -30,7 +31,18 @@ import {
   Save,
   ChevronRight,
   HelpCircle,
-  Timer
+  Timer,
+  Camera,
+  CameraOff,
+  SwitchCamera,
+  Upload,
+  ScanLine,
+  Scan,
+  Maximize2,
+  X,
+  Zap,
+  Info,
+  Smartphone,
 } from 'lucide-react';
 import { Employee, WorkplaceSettings, AttendanceRecord, AttendanceStatus, LeaveRequest, LeaveType } from '../types';
 import { StorageService } from '../utils/storage';
@@ -56,8 +68,9 @@ interface EmployeePortalViewProps {
   employee: Employee;
   settings: WorkplaceSettings;
   onLogout: () => void;
-  onSwitchToAdmin: () => void;
+  onSwitchToAdmin?: () => void;
   onEmployeeUpdated?: (updated: Employee) => void;
+  onOpenAddToScreen?: () => void;
 }
 
 export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
@@ -66,8 +79,9 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   onLogout,
   onSwitchToAdmin,
   onEmployeeUpdated,
+  onOpenAddToScreen,
 }) => {
-  const [activePortalTab, setActivePortalTab] = useState<'checkin' | 'card' | 'history' | 'leave' | 'profile'>('checkin');
+  const [activePortalTab, setActivePortalTab] = useState<'checkin' | 'scan' | 'card' | 'history' | 'leave' | 'profile'>('checkin');
   const [currentTime, setCurrentTime] = useState<string>(getCurrentTimeString());
   const [todayRecord, setTodayRecord] = useState<AttendanceRecord | null>(null);
   const [allMyRecords, setAllMyRecords] = useState<AttendanceRecord[]>([]);
@@ -83,6 +97,23 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   const [distanceToOffice, setDistanceToOffice] = useState<number | null>(null);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+
+  // QR Scanner State
+  const [isCameraScanning, setIsCameraScanning] = useState<boolean>(false);
+  const [cameraFacingMode, setCameraFacingMode] = useState<'environment' | 'user'>('environment');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [qrScanMode, setQrScanMode] = useState<'camera' | 'upload' | 'manual'>('camera');
+  const [manualCodeInput, setManualCodeInput] = useState<string>('');
+  const [lastScanSuccess, setLastScanSuccess] = useState<{
+    type: 'CHECK_IN' | 'CHECK_OUT';
+    time: string;
+    statusKhmer: string;
+    message: string;
+    duration?: string;
+  } | null>(null);
+  const scannerInstanceRef = useRef<Html5Qrcode | null>(null);
+  const isStoppingCameraRef = useRef<boolean>(false);
+  const qrImageFileInputRef = useRef<HTMLInputElement>(null);
 
   // Profile Edit State
   const [editPhone, setEditPhone] = useState<string>(employee.phone || '');
@@ -188,6 +219,255 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       checkCurrentLocation();
     }
   }, [settings.officeLocation?.enabled]);
+
+  // Camera Scanner Lifecycle
+  const stopCameraScanner = useCallback(async () => {
+    if (scannerInstanceRef.current && !isStoppingCameraRef.current) {
+      isStoppingCameraRef.current = true;
+      try {
+        if (scannerInstanceRef.current.isScanning) {
+          await scannerInstanceRef.current.stop();
+        }
+        await scannerInstanceRef.current.clear();
+      } catch {
+        // ignore cleanup error
+      } finally {
+        isStoppingCameraRef.current = false;
+        setIsCameraScanning(false);
+      }
+    }
+  }, []);
+
+  const startCameraScanner = useCallback(async () => {
+    if (activePortalTab !== 'scan' || qrScanMode !== 'camera') return;
+    
+    setCameraError(null);
+    setIsCameraScanning(false);
+
+    // Stop previous instance if any
+    await stopCameraScanner();
+
+    const viewportId = 'employee-portal-qr-viewport';
+    const el = document.getElementById(viewportId);
+    if (!el) return;
+
+    try {
+      const html5QrCode = new Html5Qrcode(viewportId, {
+        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        verbose: false,
+      });
+      scannerInstanceRef.current = html5QrCode;
+
+      await html5QrCode.start(
+        { facingMode: cameraFacingMode },
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+          aspectRatio: 1.0,
+        },
+        (decodedText) => {
+          handlePortalQrDecoded(decodedText);
+        },
+        () => {
+          // ignore silent scanning frames
+        }
+      );
+
+      setIsCameraScanning(true);
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      setCameraError(
+        `មិនអាចបើកកាមេរ៉ាបានទេ (${errorMsg})។ សូមអនុញ្ញាតសិទ្ធិប្រើ Camera ឬប្រើជម្រើស Upload រូបភាព QR Code / បញ្ចូលកូដដោយផ្ទាល់។`
+      );
+      setIsCameraScanning(false);
+    }
+  }, [activePortalTab, qrScanMode, cameraFacingMode, stopCameraScanner]);
+
+  // Decode QR code handler
+  const handlePortalQrDecoded = (decodedText: string) => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setActionMessage(null);
+
+    try {
+      let locationVerified = false;
+      let distMeters: number | undefined = undefined;
+
+      if (settings.officeLocation?.enabled) {
+        if (!currentCoords) {
+          if (distanceToOffice !== null && distanceToOffice > settings.officeLocation.radiusMeters) {
+            if (settings.soundEnabled) soundEffects.playWarningSound();
+            setActionMessage({
+              text: `ទីតាំងរបស់អ្នកស្ថិតនៅក្រៅបរិវេណស្ថាប័ន (${distanceToOffice}m > ${settings.officeLocation.radiusMeters}m)!`,
+              type: 'error',
+            });
+            setIsProcessing(false);
+            return;
+          }
+        } else {
+          const dist = calculateDistanceMeters(
+            currentCoords.lat,
+            currentCoords.lng,
+            settings.officeLocation.latitude,
+            settings.officeLocation.longitude
+          );
+          distMeters = dist;
+          if (dist > settings.officeLocation.radiusMeters) {
+            if (settings.soundEnabled) soundEffects.playWarningSound();
+            setActionMessage({
+              text: `ទីតាំងរបស់អ្នកនៅចម្ងាយ ${dist} ម៉ែត្រ ឆ្ងាយពីការិយាល័យ (កំណត់ត្រឹម ${settings.officeLocation.radiusMeters}m)!`,
+              type: 'error',
+            });
+            setIsProcessing(false);
+            return;
+          }
+          locationVerified = true;
+        }
+      }
+
+      const curTime = getCurrentTimeString();
+      const today = getTodayDateString();
+
+      const result = StorageService.processQrScan(
+        decodedText,
+        curTime,
+        today,
+        currentCoords ? {
+          lat: currentCoords.lat,
+          lng: currentCoords.lng,
+          distanceMeters: distMeters,
+          verified: locationVerified,
+        } : undefined,
+        'SHARED_STATION_QR',
+        employee.empId
+      );
+
+      if (result.success) {
+        if (result.type === 'CHECK_IN') {
+          if (settings.soundEnabled) soundEffects.playCheckInSound();
+          try {
+            confetti({
+              particleCount: 80,
+              spread: 70,
+              origin: { y: 0.6 },
+              colors: ['#10b981', '#2563eb', '#f59e0b'],
+            });
+          } catch {}
+          const isLate = result.record?.status === 'LATE';
+          setLastScanSuccess({
+            type: 'CHECK_IN',
+            time: curTime,
+            statusKhmer: isLate ? 'មកយឺត (Late)' : 'ទាន់ពេល (On Time)',
+            message: `បានស្កេន QR ចូលធ្វើការជោគជ័យនៅម៉ោង ${curTime}! (${isLate ? 'យឺតពេល' : 'ទាន់ពេលវេលា'})`,
+          });
+          setActionMessage({
+            text: `🎉 បានស្កេន QR ចូលធ្វើការជោគជ័យនៅម៉ោង ${curTime}! (${isLate ? 'មកយឺត' : 'មកទាន់ពេល'})`,
+            type: 'success',
+          });
+        } else if (result.type === 'CHECK_OUT') {
+          if (settings.soundEnabled) soundEffects.playCheckOutSound();
+          try {
+            confetti({
+              particleCount: 90,
+              spread: 70,
+              origin: { y: 0.6 },
+              colors: ['#2563eb', '#10b981', '#8b5cf6'],
+            });
+          } catch {}
+          const dur = result.record?.checkIn ? calculateDurationString(result.record.checkIn, curTime) : undefined;
+          setLastScanSuccess({
+            type: 'CHECK_OUT',
+            time: curTime,
+            statusKhmer: 'បានស្កេនចេញរួចរាល់',
+            message: `បានស្កេន QR ចេញពីធ្វើការជោគជ័យនៅម៉ោង ${curTime}!`,
+            duration: dur,
+          });
+          setActionMessage({
+            text: `👋 បានស្កេន QR ចេញពីធ្វើការជោគជ័យនៅម៉ោង ${curTime}! (សរុប: ${dur || '-'})`,
+            type: 'success',
+          });
+        }
+
+        if (settings.hapticEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate([100, 50, 100]);
+        }
+
+        loadEmployeeData();
+      } else {
+        if (settings.soundEnabled) soundEffects.playWarningSound();
+        if (settings.hapticEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate(200);
+        }
+        setActionMessage({
+          text: result.message,
+          type: result.type === 'ALREADY_COMPLETED' ? 'info' : 'error',
+        });
+      }
+    } catch (err: unknown) {
+      if (settings.soundEnabled) soundEffects.playWarningSound();
+      const msg = err instanceof Error ? err.message : 'មានបញ្ហាក្នុងការស្កេន QR';
+      setActionMessage({ text: msg, type: 'error' });
+    } finally {
+      setTimeout(() => {
+        setIsProcessing(false);
+      }, 1500);
+    }
+  };
+
+  // Trigger camera start on tab change
+  useEffect(() => {
+    let mounted = true;
+    if (activePortalTab === 'scan' && qrScanMode === 'camera') {
+      const timer = setTimeout(() => {
+        if (mounted) {
+          startCameraScanner();
+        }
+      }, 200);
+      return () => {
+        mounted = false;
+        clearTimeout(timer);
+        stopCameraScanner();
+      };
+    } else {
+      stopCameraScanner();
+    }
+  }, [activePortalTab, qrScanMode, cameraFacingMode, startCameraScanner, stopCameraScanner]);
+
+  // Flip Front / Back Camera
+  const toggleCameraFacing = () => {
+    setCameraFacingMode(prev => (prev === 'environment' ? 'user' : 'environment'));
+  };
+
+  // Handle QR image file upload
+  const handleUploadQrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setIsProcessing(true);
+      const html5QrCode = new Html5Qrcode('employee-portal-file-sandbox', {
+        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        verbose: false,
+      });
+      const decodedText = await html5QrCode.scanFile(file, true);
+      handlePortalQrDecoded(decodedText);
+      await html5QrCode.clear();
+    } catch {
+      setActionMessage({
+        text: 'មិនអាចអាន QR Code ពីរូបភាពនេះបានទេ។ សូមជ្រើសរើសរូបភាព QR Code ច្បាស់ល្អ។',
+        type: 'error',
+      });
+      setIsProcessing(false);
+    }
+  };
+
+  // Handle Manual Code Submission
+  const handleManualCodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualCodeInput.trim()) return;
+    handlePortalQrDecoded(manualCodeInput.trim());
+    setManualCodeInput('');
+  };
 
   // 1-Tap Check-In Handler
   const handleCheckIn = () => {
@@ -458,21 +738,24 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
             </div>
           </div>
 
-          {/* Quick Actions & Logout */}
+          {/* Top Actions */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onSwitchToAdmin}
-              className="text-xs font-semibold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors hidden md:flex items-center gap-1.5 cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
-              <span>ផ្ទាំង Admin</span>
-            </button>
+            {onOpenAddToScreen && (
+              <button
+                type="button"
+                onClick={onOpenAddToScreen}
+                className="text-xs font-bold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl border border-blue-200 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                title="បន្ថែមទៅអេក្រង់ដើមទូរស័ព្ទ (Add to Home Screen)"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-blue-600" />
+                <span className="hidden sm:inline">បន្ថែមលើអេក្រង់</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onLogout}
-              className="text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-3.5 py-2 rounded-xl border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>ចាកចេញ (Logout)</span>
@@ -606,6 +889,22 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setActivePortalTab('scan')}
+            className={`pb-3 px-3 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+              activePortalTab === 'scan'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Camera className="w-4 h-4" />
+            <span>ស្កេន QR វត្តមាន (QR Scanner)</span>
+            <span className="bg-blue-100 text-blue-700 text-[10px] font-bold px-1.5 py-0.2 rounded-full border border-blue-200">
+              Camera
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActivePortalTab('card')}
             className={`pb-3 px-3 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
               activePortalTab === 'card'
@@ -699,6 +998,32 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                       </span>
                     </button>
                   )}
+                </div>
+
+                {/* QR Scanner Quick Launch Banner */}
+                <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-blue-500/20">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <span>ស្កេន QR តាម Camera ទូរស័ព្ទ/កុំព្យូទ័រ</span>
+                        <span className="text-[10px] bg-blue-600 text-white px-1.5 py-0.2 rounded-full font-bold">ថ្មី</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        ស្កេន QR Code នៅលើផ្ទាំង Kiosk ឬ Poster នៅមាត់ទ្វារស្ថាប័នដើម្បីកត់ត្រាវត្តមានភ្លាមៗ
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivePortalTab('scan')}
+                    className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-98 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                    <span>បើកកាមេរ៉ាស្កេន QR</span>
+                  </button>
                 </div>
 
                 {/* Main Action Buttons */}
@@ -886,8 +1211,329 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
         )}
 
         {/* ---------------------------------------------------- */}
-        {/* TAB 2: DIGITAL ID CARD & PRINTABLE QR BADGE */}
+        {/* TAB 1.5: QR SCANNER (CAMERA / UPLOAD / MANUAL) */}
         {/* ---------------------------------------------------- */}
+        {activePortalTab === 'scan' && (
+          <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
+            
+            {/* Hidden Sandbox for image decoding */}
+            <div id="employee-portal-file-sandbox" className="hidden" />
+            <input
+              type="file"
+              ref={qrImageFileInputRef}
+              accept="image/*"
+              className="hidden"
+              onChange={handleUploadQrFile}
+            />
+
+            {/* Scanner Card */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 shadow-xs space-y-6">
+              
+              {/* Header & Mode Switcher */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <Camera className="w-5 h-5 text-blue-600" />
+                    <span>ម៉ាស៊ីនស្កេន QR វត្តមាន (Attendance QR Scanner)</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    ស្កេន QR Code នៅលើផ្ទាំង Kiosk ឬ Poster នៅមាត់ទ្វារស្ថាប័នដើម្បីកត់ត្រាវត្តមានភ្លាមៗ
+                  </p>
+                </div>
+
+                {/* Sub-mode switcher */}
+                <div className="flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200/80 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setQrScanMode('camera')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      qrScanMode === 'camera'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>កាមេរ៉ា</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQrScanMode('upload');
+                      qrImageFileInputRef.current?.click();
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      qrScanMode === 'upload'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>រូបថត</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setQrScanMode('manual')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      qrScanMode === 'manual'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>បញ្ចូលកូដ</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Main Scanner Body */}
+              <div className="flex flex-col items-center">
+                
+                {/* 1. Camera Scanning Mode */}
+                {qrScanMode === 'camera' && (
+                  <div className="w-full max-w-md flex flex-col items-center space-y-4">
+                    
+                    {/* Viewport container */}
+                    <div className="relative w-full aspect-square max-w-[340px] bg-slate-950 rounded-3xl overflow-hidden shadow-2xl border-4 border-slate-800 flex items-center justify-center">
+                      
+                      {/* html5-qrcode mount target */}
+                      <div
+                        id="employee-portal-qr-viewport"
+                        className="w-full h-full object-cover"
+                      />
+
+                      {/* Optical Finder Brackets & Animated Laser overlay */}
+                      {isCameraScanning && (
+                        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-8">
+                          <div className="relative w-48 h-48 sm:w-56 sm:h-56">
+                            {/* 4 Glowing Corner Brackets */}
+                            <span className="absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 border-blue-400 rounded-tl-xl shadow-xs" />
+                            <span className="absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 border-blue-400 rounded-tr-xl shadow-xs" />
+                            <span className="absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 border-blue-400 rounded-bl-xl shadow-xs" />
+                            <span className="absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 border-blue-400 rounded-br-xl shadow-xs" />
+                            
+                            {/* Scanning horizontal line */}
+                            <div className="absolute left-2 right-2 h-0.5 bg-gradient-to-r from-transparent via-blue-400 to-transparent shadow-lg shadow-blue-500/80 animate-bounce top-1/2 -translate-y-1/2" />
+                          </div>
+
+                          <span className="mt-3 px-3 py-1 bg-black/60 backdrop-blur-md rounded-full text-[11px] font-semibold text-white/90 border border-white/20">
+                            កំពុងស្កេនរកកូដ QR...
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Fallback / Error State */}
+                      {!isCameraScanning && (
+                        <div className="absolute inset-0 bg-slate-900 flex flex-col items-center justify-center p-6 text-center text-white space-y-4">
+                          <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center text-blue-400">
+                            <CameraOff className="w-7 h-7" />
+                          </div>
+                          <div className="space-y-1 max-w-xs">
+                            <h4 className="text-sm font-bold">
+                              {cameraError ? 'មិនអាចបើកកាមេរ៉ាបានទេ' : 'កំពុងចាប់ផ្តើមកាមេរ៉ា...'}
+                            </h4>
+                            <p className="text-xs text-slate-400">
+                              {cameraError || 'សូមរង់ចាំបន្តិច ឬអនុញ្ញាតសិទ្ធិប្រើប្រាស់កាមេរ៉ាលើ Browser របស់អ្នក'}
+                            </p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={startCameraScanner}
+                              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer active:scale-98 transition-all"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>ព្យាយាមម្តងទៀត</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => qrImageFileInputRef.current?.click()}
+                              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>ជ្រើសរូបថត</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                    </div>
+
+                    {/* Camera Control Toolbar */}
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleCameraFacing}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer"
+                      >
+                        <SwitchCamera className="w-4 h-4 text-blue-600" />
+                        <span>ត្រឡប់កាមេរ៉ា ({cameraFacingMode === 'environment' ? 'ក្រោយ (Back)' : 'មុខ (Front)'})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => qrImageFileInputRef.current?.click()}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4 text-emerald-600" />
+                        <span>Upload រូបថត QR</span>
+                      </button>
+                    </div>
+
+                  </div>
+                )}
+
+                {/* 2. Upload Image Mode */}
+                {qrScanMode === 'upload' && (
+                  <div className="w-full max-w-md py-6 flex flex-col items-center space-y-4">
+                    <div
+                      onClick={() => qrImageFileInputRef.current?.click()}
+                      className="w-full border-2 border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/50 hover:bg-blue-50 rounded-3xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all space-y-3"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/20">
+                        <Upload className="w-7 h-7" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          ជ្រើសរើសរូបថត QR Code (Upload Image)
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-1">
+                          ចុចទីនេះដើម្បីជ្រើសរើសរូបភាព Screenshot ឬរូបថត QR Code ពីទូរស័ព្ទរបស់អ្នក
+                        </p>
+                      </div>
+                      <span className="px-4 py-1.5 bg-white border border-blue-200 text-blue-700 rounded-xl text-xs font-bold shadow-2xs">
+                        ជ្រើសរូបភាព
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setQrScanMode('camera')}
+                      className="text-xs text-blue-600 font-bold hover:underline cursor-pointer"
+                    >
+                      ← ត្រឡប់ទៅប្រើកាមេរ៉ាស្កេនផ្ទាល់
+                    </button>
+                  </div>
+                )}
+
+                {/* 3. Manual Input Mode */}
+                {qrScanMode === 'manual' && (
+                  <form onSubmit={handleManualCodeSubmit} className="w-full max-w-md py-4 space-y-4">
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+                      <label className="block text-xs font-bold text-slate-700">
+                        បញ្ចូលកូដសម្គាល់ QR ឬ URL ស្ថានីយ៍:
+                      </label>
+                      <input
+                        type="text"
+                        value={manualCodeInput}
+                        onChange={(e) => setManualCodeInput(e.target.value)}
+                        placeholder={`ឧ. ${employee.empId} ឬ https://app.com/?action=self-checkin`}
+                        className="w-full text-xs sm:text-sm px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-slate-900"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        disabled={!manualCodeInput.trim() || isProcessing}
+                        className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+                      >
+                        {isProcessing ? 'កំពុងដំណើរការ...' : 'ផ្ទៀងផ្ទាត់ និងកត់ត្រាវត្តមាន'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setQrScanMode('camera')}
+                      className="text-xs text-blue-600 font-bold hover:underline cursor-pointer block mx-auto text-center"
+                    >
+                      ← ត្រឡប់ទៅប្រើកាមេរ៉ាស្កេនផ្ទាល់
+                    </button>
+                  </form>
+                )}
+
+                {/* GPS Validation Indicator Badge */}
+                {settings.officeLocation?.enabled && (
+                  <div className="mt-5 w-full max-w-md p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-slate-700">
+                      <MapPin className={`w-4 h-4 ${
+                        distanceToOffice !== null && distanceToOffice <= settings.officeLocation.radiusMeters
+                          ? 'text-emerald-600'
+                          : 'text-amber-600'
+                      }`} />
+                      <div>
+                        <span className="font-bold text-slate-900">ទីតាំង GPS: </span>
+                        <span>
+                          {isLocating 
+                            ? 'កំពុងកំណត់ទីតាំង...'
+                            : distanceToOffice !== null 
+                            ? `នៅចម្ងាយ ${distanceToOffice}m ពី ${settings.officeLocation.name || 'ការិយាល័យ'}`
+                            : 'មិនទាន់កំណត់'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={checkCurrentLocation}
+                      disabled={isLocating}
+                      className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-bold text-[11px] cursor-pointer"
+                    >
+                      {isLocating ? 'កំពុងរក...' : 'ផ្ទៀងផ្ទាត់ឡើងវិញ'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Last Scan Result Card */}
+                {lastScanSuccess && (
+                  <div className="mt-5 w-full max-w-md bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-200 rounded-3xl p-5 shadow-md space-y-3 animate-fadeIn">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        <span>{lastScanSuccess.type === 'CHECK_IN' ? 'ស្កេនចូលជោគជ័យ' : 'ស្កេនចេញជោគជ័យ'}</span>
+                      </span>
+                      <span className="text-xs font-mono font-bold text-emerald-800">
+                        {lastScanSuccess.time}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-bold text-emerald-950">
+                        {lastScanSuccess.message}
+                      </h4>
+                      {lastScanSuccess.duration && (
+                        <p className="text-xs text-emerald-700 font-semibold">
+                          ម៉ោងធ្វើការសរុប: {lastScanSuccess.duration}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              </div>
+
+              {/* Instructions & Help */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs text-slate-600">
+                <h4 className="font-bold text-slate-900 flex items-center gap-1.5 text-xs sm:text-sm">
+                  <Info className="w-4 h-4 text-blue-600" />
+                  <span>របៀបប្រើប្រាស់ការស្កេន QR (How it works):</span>
+                </h4>
+                <ul className="space-y-1.5 list-disc list-inside text-slate-600 pl-1 leading-relaxed">
+                  <li>
+                    <strong className="text-slate-800">ស្កេន QR របស់ស្ថានីយ៍ (Station Kiosk QR):</strong> តម្រង់កាមេរ៉ាទៅកាន់ផ្ទាំងអេក្រង់ Kiosk វត្តមាន ឬផ្ទាំង Poster QR នៅមាត់ទ្វារស្ថាប័នដើម្បីកត់ត្រាវត្តមានភ្លាមៗ។
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">ស្កេនកាតសម្គាល់បុគ្គលិក:</strong> អ្នកក៏អាចស្កេនកាតសម្គាល់បុគ្គលិក (ID Badge QR) ដើម្បីកត់ត្រាវត្តមានបានដូចគ្នា។
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">សុវត្ថិភាពទីតាំង GPS:</strong> ប្រសិនបើស្ថាប័នបើក Geofence ទីតាំងរបស់អ្នកត្រូវតែស្ថិតនៅក្នុងរង្វង់ការិយាល័យ ទើបការស្កេនមានសុពលភាព។
+                  </li>
+                </ul>
+              </div>
+
+            </div>
+
+          </div>
+        )}
         {activePortalTab === 'card' && (
           <div className="max-w-3xl mx-auto space-y-6 animate-fadeIn">
             

@@ -22,7 +22,10 @@ import {
   Copy,
   ChevronRight,
   BadgeCheck,
-  Smartphone
+  Smartphone,
+  KeyRound,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Employee, WorkplaceSettings, Department } from '../types';
 import { StorageService } from '../utils/storage';
@@ -76,6 +79,8 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
   const [email, setEmail] = useState<string>('');
   const [joinedDate, setJoinedDate] = useState<string>(getTodayDateString());
   const [avatarUrl, setAvatarUrl] = useState<string>(PRESET_AVATARS[0].url);
+  const [pinCode, setPinCode] = useState<string>('1234');
+  const [showPin, setShowPin] = useState<boolean>(false);
   const [previewQr, setPreviewQr] = useState<string>('');
   
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -170,6 +175,7 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
         email: email.trim() || undefined,
         joinedDate: joinedDate || getTodayDateString(),
         avatarUrl: avatarUrl || PRESET_AVATARS[0].url,
+        pinCode: pinCode.trim() || '1234',
         status: 'ACTIVE',
       };
 
@@ -206,6 +212,7 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
     setPhone('');
     setEmail('');
     setCustomDept('');
+    setPinCode('1234');
     const nextId = StorageService.getNextEmployeeId();
     setEmpId(nextId);
     setErrorMessage(null);
@@ -339,6 +346,17 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
                 </div>
               </div>
 
+              {/* PIN Code Badge Info */}
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-1.5 text-blue-900 font-bold">
+                  <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                  <span>PIN សម្ងាត់ចូលប្រើ៖</span>
+                </div>
+                <span className="font-mono font-bold text-sm text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">
+                  {registeredEmployee.pinCode || '1234'}
+                </span>
+              </div>
+
               {/* Footer details */}
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
                 <span>ចូលធ្វើការ៖ {registeredEmployee.joinedDate}</span>
@@ -355,23 +373,40 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-blue-600" />
-                <span>ជម្រើសទាញយក & ប្រើប្រាស់កូដ QR</span>
+                <span>ជម្រើសទាញយក & ព័ត៌មានចូលប្រើ</span>
               </h3>
 
-              {/* Employee ID Chip */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-                <div>
-                  <span className="block text-[10px] text-slate-500 font-medium">លេខសម្គាល់បុគ្គលិក (Employee ID)</span>
-                  <span className="font-mono font-bold text-base text-blue-700">{registeredEmployee.empId}</span>
+              {/* Employee ID & PIN Chips */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="block text-[10px] text-slate-500 font-medium">លេខសម្គាល់ (ID)</span>
+                    <span className="font-mono font-bold text-sm text-blue-700">{registeredEmployee.empId}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyId(registeredEmployee.empId)}
+                    className="p-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    title="ចម្លង ID"
+                  >
+                    {isCopiedId ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyId(registeredEmployee.empId)}
-                  className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                >
-                  {isCopiedId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{isCopiedId ? 'បានចម្លង!' : 'ចម្លងកូដ'}</span>
-                </button>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="block text-[10px] text-slate-500 font-medium">លេខកូដ PIN</span>
+                    <span className="font-mono font-bold text-sm text-emerald-700">{registeredEmployee.pinCode || '1234'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyId(registeredEmployee.pinCode || '1234')}
+                    className="p-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    title="ចម្លង PIN"
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
 
               {/* Action Buttons Grid */}
@@ -459,7 +494,7 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
 
         {/* Back navigation buttons */}
         <div className="flex items-center gap-2">
-          {isStandalone && onNavigateToLogin && (
+          {onNavigateToLogin && (
             <button
               type="button"
               onClick={onNavigateToLogin}
@@ -476,8 +511,8 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
               onClick={onNavigateToDashboard}
               className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Building2 className="w-4 h-4" />
-              <span>ផ្ទាំងគ្រប់គ្រង</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>ត្រឡប់ក្រោយ</span>
             </button>
           )}
         </div>
@@ -666,6 +701,58 @@ export const EmployeeRegisterView: React.FC<EmployeeRegisterViewProps> = ({
                   className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
                 />
               </div>
+            </div>
+
+            {/* Security PIN Code Field */}
+            <div className="sm:col-span-2 p-4 bg-blue-50/60 border border-blue-200 rounded-2xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 text-blue-600" />
+                  <span>លេខកូដសម្ងាត់ PIN (Security PIN Code) <span className="text-rose-500">*</span></span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPinCode('1234')}
+                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 bg-white px-2.5 py-1 rounded-lg border border-blue-200 cursor-pointer shadow-2xs"
+                  >
+                    ដាក់ PIN 1234
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const randomPin = Math.floor(1000 + Math.random() * 9000).toString();
+                      setPinCode(randomPin);
+                    }}
+                    className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200 cursor-pointer shadow-2xs flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3 text-slate-500" />
+                    <span>PIN ចៃដន្យ</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  value={pinCode}
+                  maxLength={6}
+                  onChange={(e) => setPinCode(e.target.value)}
+                  placeholder="1234"
+                  className="w-full pl-4 pr-12 py-2.5 bg-white border border-blue-300 rounded-xl text-sm font-mono font-bold text-blue-950 tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin(!showPin)}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-normal">
+                លេខកូដសម្ងាត់ PIN ៤ខ្ទង់នេះ ប្រើសម្រាប់ចូលប្រើប្រាស់គណនីស្វ័យសេវាបុគ្គលិក (Employee Portal) និងកែប្រែព័ត៌មានផ្ទាល់ខ្លួន។ (Default: 1234)
+              </p>
             </div>
 
             {/* Avatar Selection & Upload */}

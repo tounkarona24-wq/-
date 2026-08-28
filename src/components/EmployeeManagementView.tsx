@@ -18,7 +18,15 @@ import {
   Mail,
   User,
   Shield,
-  Eye
+  Eye,
+  EyeOff,
+  KeyRound,
+  Key,
+  RefreshCw,
+  Copy,
+  CheckCircle2,
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 import { Employee, Department, WorkplaceSettings, LeaveRequest } from '../types';
 import { StorageService } from '../utils/storage';
@@ -63,6 +71,14 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   const [selectedQrEmployee, setSelectedQrEmployee] = useState<Employee | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
+  // PIN Management state
+  const [resetPinModalEmp, setResetPinModalEmp] = useState<Employee | null>(null);
+  const [newResetPinValue, setNewResetPinValue] = useState<string>('1234');
+  const [isBulkResetModalOpen, setIsBulkResetModalOpen] = useState(false);
+  const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({});
+  const [copiedPinId, setCopiedPinId] = useState<string | null>(null);
+  const [pinSuccessToast, setPinSuccessToast] = useState<string | null>(null);
+
   // Refresh leaves when view updates
   useEffect(() => {
     setLeaveRequests(StorageService.getLeaveRequests());
@@ -90,6 +106,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   const [formPhone, setFormPhone] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formGender, setFormGender] = useState<'ប្រុស' | 'ស្រី' | 'ផ្សេងៗ'>('ប្រុស');
+  const [formPinCode, setFormPinCode] = useState('1234');
+  const [showFormPin, setShowFormPin] = useState(false);
   const [formError, setFormError] = useState('');
 
   // Generate QR Code data URL when QR modal opens
@@ -117,7 +135,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
   // Open Add Modal
   const handleOpenAdd = () => {
-    // Generate next recommended ID like EMP-009
     const nextNum = employees.length + 1;
     const recommendedId = `EMP-${String(nextNum).padStart(3, '0')}`;
     
@@ -128,6 +145,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
     setFormPhone('');
     setFormEmail('');
     setFormGender('ប្រុស');
+    setFormPinCode('1234');
+    setShowFormPin(false);
     setFormError('');
     setIsAddModalOpen(true);
   };
@@ -142,6 +161,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
     setFormPhone(emp.phone || '');
     setFormEmail(emp.email || '');
     setFormGender(emp.gender || 'ប្រុស');
+    setFormPinCode(emp.pinCode || '1234');
+    setShowFormPin(false);
     setFormError('');
   };
 
@@ -164,12 +185,14 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         phone: formPhone.trim(),
         email: formEmail.trim(),
         gender: formGender,
+        pinCode: formPinCode.trim() || '1234',
         joinedDate: new Date().toISOString().split('T')[0],
         status: 'ACTIVE',
         avatarUrl: `https://images.unsplash.com/photo-${formGender === 'ស្រី' ? '1544005313-94ddf0286df2' : '1507003211169-0a1dd7228f2d'}?w=150&auto=format&fit=crop&q=80`,
       });
 
       setIsAddModalOpen(false);
+      showToast('បានបន្ថែមបុគ្គលិកថ្មីជោគជ័យ!');
       onRefresh();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'មានបញ្ហាក្នុងការរក្សាទុក');
@@ -196,13 +219,57 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         phone: formPhone.trim(),
         email: formEmail.trim(),
         gender: formGender,
+        pinCode: formPinCode.trim() || '1234',
       });
 
       setEditingEmployee(null);
+      showToast('បានកែប្រែព័ត៌មានបុគ្គលិកជោគជ័យ!');
       onRefresh();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'មានបញ្ហាក្នុងការកែប្រែ');
     }
+  };
+
+  // Toast notification
+  const showToast = (msg: string) => {
+    setPinSuccessToast(msg);
+    setTimeout(() => {
+      setPinSuccessToast(null);
+    }, 3000);
+  };
+
+  // Copy PIN
+  const handleCopyPin = (pin: string, id: string) => {
+    navigator.clipboard.writeText(pin);
+    setCopiedPinId(id);
+    setTimeout(() => setCopiedPinId(null), 2000);
+  };
+
+  // Toggle reveal PIN
+  const handleToggleReveal = (empId: string) => {
+    setRevealedPins(prev => ({
+      ...prev,
+      [empId]: !prev[empId]
+    }));
+  };
+
+  // Handle single employee PIN reset
+  const handleSaveResetPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPinModalEmp) return;
+    const cleanPin = newResetPinValue.trim() || '1234';
+    StorageService.resetEmployeePin(resetPinModalEmp.id, cleanPin);
+    setResetPinModalEmp(null);
+    showToast(`បានកំណត់លេខកូដ PIN សម្រាប់ ${resetPinModalEmp.name} ជា "${cleanPin}" រួចរាល់!`);
+    onRefresh();
+  };
+
+  // Handle bulk reset all PINs
+  const handleConfirmBulkReset = () => {
+    StorageService.resetAllEmployeePins('1234');
+    setIsBulkResetModalOpen(false);
+    showToast('បានកំណត់លេខកូដ PIN របស់បុគ្គលិកទាំងអស់ជា "1234" រួចរាល់!');
+    onRefresh();
   };
 
   // Delete
@@ -236,29 +303,76 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   return (
     <div className="space-y-6 pb-12">
       
+      {/* Success Toast */}
+      {pinSuccessToast && (
+        <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-fadeIn">
+          <CheckCircle2 className="w-5 h-5 text-emerald-200" />
+          <span>{pinSuccessToast}</span>
+        </div>
+      )}
+
       {/* Top Title & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 p-5 rounded-xl shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 p-5 rounded-2xl shadow-sm">
         <div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <User className="w-5 h-5 text-blue-600" />
-            <span>គ្រប់គ្រងបុគ្គលិក & ច្បាប់ឈប់សម្រាក</span>
+            <span>គ្រប់គ្រងបុគ្គលិក & សុវត្ថិភាព PIN</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            គ្រប់គ្រងបុគ្គលិក ចុះឈ្មោះ កែប្រែព័ត៌មាន និងអនុម័តពាក្យសុំច្បាប់
+            គ្រប់គ្រងបញ្ជីបុគ្គលិក កូដ PIN ចូលប្រើប្រព័ន្ធ និងអនុម័តពាក្យសុំច្បាប់
           </p>
         </div>
 
         {subTab === 'employees' && (
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2.5 rounded-lg text-xs sm:text-sm shadow-sm active:scale-95 transition-all cursor-pointer"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>បន្ថែមបុគ្គលិកថ្មី</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsBulkResetModalOpen(true)}
+              className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-2.5 rounded-xl text-xs border border-slate-200 transition-colors cursor-pointer shadow-2xs"
+              title="កំណត់លេខកូដ PIN របស់បុគ្គលិកទាំងអស់ជា 1234"
+            >
+              <KeyRound className="w-4 h-4 text-blue-600" />
+              <span className="hidden sm:inline">កំណត់ PIN ទាំងអស់ (1234)</span>
+              <span className="sm:hidden">Reset PINs</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>បន្ថែមបុគ្គលិកថ្មី</span>
+            </button>
+          </div>
         )}
       </div>
+
+      {/* PIN Security Quick Info Banner */}
+      {subTab === 'employees' && (
+        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-blue-600 text-white shrink-0 mt-0.5 shadow-xs">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-blue-950">ប្រព័ន្ធលេខសម្ងាត់ PIN បុគ្គលិក (Employee PIN Security)</span>
+                <span className="text-[10px] font-mono font-bold bg-white text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
+                  Default: 1234
+                </span>
+              </div>
+              <p className="text-[11px] text-blue-800 mt-0.5 leading-relaxed">
+                បុគ្គលិកគ្រប់រូបអាចប្រើលេខកូដសម្ងាត់ <strong>PIN 4 ខ្ទង់</strong> ដើម្បីចូលប្រើគណនីស្វ័យសេវា (Employee Portal)។ អ្នកគ្រប់គ្រងអាចមើល និង Reset PIN បានគ្រប់ពេល។
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-semibold text-blue-900">
+              សរុប៖ <strong className="text-blue-700 font-mono text-sm">{employees.length}</strong> នាក់
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Sub Tabs */}
       <div className="flex border-b border-slate-200 gap-2">
@@ -304,7 +418,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="ស្វែងរកតាមឈ្មោះ, លេខសម្គាល់, តួនាទី..."
+                placeholder="ស្វែងរកតាមឈ្មោះ, លេខសម្គាល់, តួនាទី, PIN..."
                 className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white"
               />
             </div>
@@ -332,6 +446,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase tracking-wider">
                     <th className="py-3.5 px-4">លេខសម្គាល់ (ID)</th>
                     <th className="py-3.5 px-4">គោត្តនាម-នាម</th>
+                    <th className="py-3.5 px-4">លេខសម្ងាត់ PIN</th>
                     <th className="py-3.5 px-4">ផ្នែក/ដេប៉ាតឺម៉ង់</th>
                     <th className="py-3.5 px-4">តួនាទី</th>
                     <th className="py-3.5 px-4 hidden md:table-cell">ទំនាក់ទំនង</th>
@@ -342,113 +457,152 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {filteredEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                      <td colSpan={8} className="py-10 text-center text-slate-400 text-xs">
                         រកមិនឃើញបុគ្គលិកត្រូវគ្នានឹងការស្វែងរកទេ
                       </td>
                     </tr>
                   ) : (
-                    filteredEmployees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-slate-50/80 transition-colors">
-                        
-                        {/* ID */}
-                        <td className="py-3 px-4 font-mono">
-                          <div className="flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold">
+                    filteredEmployees.map((emp) => {
+                      const pin = emp.pinCode || '1234';
+                      const isRevealed = !!revealedPins[emp.id];
+                      const isCopied = copiedPinId === emp.id;
+
+                      return (
+                        <tr key={emp.id} className="hover:bg-slate-50/80 transition-colors">
+                          
+                          {/* ID */}
+                          <td className="py-3 px-4 font-mono">
+                            <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold shadow-2xs">
                               {emp.empId}
                             </span>
-                            {emp.pinCode && (
-                              <span className="px-1 py-0.2 text-[9px] bg-slate-100 text-slate-600 rounded border border-slate-200 font-sans" title="មានកំណត់លេខកូដ PIN">
-                                PIN
-                              </span>
-                            )}
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Name & Avatar */}
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={emp.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
-                              alt={emp.name}
-                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
-                            />
-                            <div>
-                              <p className="font-bold text-slate-900 text-xs sm:text-sm leading-tight">
-                                {emp.name}
-                              </p>
-                              <span className="text-[11px] text-slate-500">
-                                ភេទ៖ {emp.gender || 'ប្រុស'}
-                              </span>
+                          {/* Name & Avatar */}
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={emp.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                                alt={emp.name}
+                                className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+                              />
+                              <div>
+                                <p className="font-bold text-slate-900 text-xs sm:text-sm leading-tight">
+                                  {emp.name}
+                                </p>
+                                <span className="text-[11px] text-slate-500">
+                                  ភេទ៖ {emp.gender || 'ប្រុស'}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Department */}
-                        <td className="py-3 px-4 text-slate-700 text-xs font-medium">
-                          {emp.department}
-                        </td>
-
-                        {/* Position */}
-                        <td className="py-3 px-4 text-slate-500 text-xs">
-                          {emp.position}
-                        </td>
-
-                        {/* Contact Phone/Email */}
-                        <td className="py-3 px-4 hidden md:table-cell text-slate-500 text-xs">
-                          <div className="space-y-0.5">
-                            {emp.phone && <p className="text-slate-700 font-mono text-[11px]">{emp.phone}</p>}
-                            {emp.email && <p className="text-slate-400 text-[11px] truncate max-w-[150px]">{emp.email}</p>}
-                          </div>
-                        </td>
-
-                        {/* QR Code Action */}
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedQrEmployee(emp)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition-all cursor-pointer"
-                            title="មើល & ទាញយក QR Code"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                            <span>មើល QR</span>
-                          </button>
-                        </td>
-
-                        {/* Actions: Portal, Edit & Delete */}
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {onOpenPortalAsEmployee && (
+                          {/* Security PIN Code Column */}
+                          <td className="py-3 px-4">
+                            <div className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1 transition-colors">
+                              <KeyRound className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              <span className="font-mono font-bold text-xs text-slate-800 tracking-wider">
+                                {isRevealed ? pin : '••••'}
+                              </span>
+                              
                               <button
                                 type="button"
-                                onClick={() => onOpenPortalAsEmployee(emp)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer"
-                                title="បើកមើលផ្ទាំងបុគ្គលិកនេះ (Employee Portal)"
+                                onClick={() => handleToggleReveal(emp.id)}
+                                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer rounded"
+                                title={isRevealed ? 'លាក់ PIN' : 'បង្ហាញ PIN'}
                               >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Portal</span>
+                                {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(emp)}
-                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
-                              title="កែប្រែ (Edit)"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeletingEmployee(emp)}
-                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-colors cursor-pointer"
-                              title="លុប (Delete)"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
 
-                      </tr>
-                    ))
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPin(pin, emp.id)}
+                                className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer rounded"
+                                title="ចម្លង PIN"
+                              >
+                                {isCopied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetPinModalEmp(emp);
+                                  setNewResetPinValue(emp.pinCode || '1234');
+                                }}
+                                className="ml-1 text-[10px] font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                                title="កំណត់ PIN ឡើងវិញ"
+                              >
+                                កែ PIN
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* Department */}
+                          <td className="py-3 px-4 text-slate-700 text-xs font-medium">
+                            {emp.department}
+                          </td>
+
+                          {/* Position */}
+                          <td className="py-3 px-4 text-slate-500 text-xs">
+                            {emp.position}
+                          </td>
+
+                          {/* Contact Phone/Email */}
+                          <td className="py-3 px-4 hidden md:table-cell text-slate-500 text-xs">
+                            <div className="space-y-0.5">
+                              {emp.phone && <p className="text-slate-700 font-mono text-[11px]">{emp.phone}</p>}
+                              {emp.email && <p className="text-slate-400 text-[11px] truncate max-w-[150px]">{emp.email}</p>}
+                            </div>
+                          </td>
+
+                          {/* QR Code Action */}
+                          <td className="py-3 px-4 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedQrEmployee(emp)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition-all cursor-pointer"
+                              title="មើល & ទាញយក QR Code"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>មើល QR</span>
+                            </button>
+                          </td>
+
+                          {/* Actions: Portal, Edit & Delete */}
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {onOpenPortalAsEmployee && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPortalAsEmployee(emp)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer"
+                                  title="បើកមើលផ្ទាំងបុគ្គលិកនេះ (Employee Portal)"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Portal</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(emp)}
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+                                title="កែប្រែ (Edit)"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingEmployee(emp)}
+                                className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-colors cursor-pointer"
+                                title="លុប (Delete)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -767,6 +921,60 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                   />
                 </div>
 
+                {/* PIN Code Field */}
+                <div className="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                      <span>លេខកូដសម្ងាត់ PIN (4 ខ្ទង់)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFormPinCode('1234')}
+                        className="text-[10px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 cursor-pointer"
+                      >
+                        ដាក់ 1234
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rand = Math.floor(1000 + Math.random() * 9000).toString();
+                          setFormPinCode(rand);
+                        }}
+                        className="text-[10px] font-bold text-slate-600 hover:text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-200 cursor-pointer flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-2.5 h-2.5" />
+                        <span>ចៃដន្យ</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      type={showFormPin ? 'text' : 'password'}
+                      value={formPinCode}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        setFormPinCode(val);
+                      }}
+                      placeholder="1234"
+                      maxLength={6}
+                      className="w-full pl-3.5 pr-10 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-900 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFormPin(!showFormPin)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showFormPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    លេខ PIN នេះត្រូវផ្ដល់ជូនបុគ្គលិកដើម្បីប្រើចូលក្នុងកម្មវិធី (Default: 1234)
+                  </p>
+                </div>
+
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
@@ -789,6 +997,138 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
               </div>
 
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RESET SINGLE EMPLOYEE PIN */}
+      {resetPinModalEmp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    កំណត់កូដ PIN ឡើងវិញ
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {resetPinModalEmp.name} ({resetPinModalEmp.empId})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetPinModalEmp(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveResetPin} className="space-y-4 pt-1">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    កូដ PIN ថ្មី (New PIN)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setNewResetPinValue('1234')}
+                      className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 hover:bg-blue-100 cursor-pointer"
+                    >
+                      ដាក់ 1234
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rand = Math.floor(1000 + Math.random() * 9000).toString();
+                        setNewResetPinValue(rand);
+                      }}
+                      className="text-[10px] font-bold text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer"
+                    >
+                      ចៃដន្យ
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={newResetPinValue}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                    setNewResetPinValue(val);
+                  }}
+                  placeholder="1234"
+                  maxLength={6}
+                  required
+                  className="w-full text-center text-xl font-mono font-bold tracking-widest px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white"
+                />
+                <p className="text-[10px] text-slate-500 mt-1.5 text-center">
+                  PIN លំនាំដើមរបស់ប្រព័ន្ធគឺ <strong>1234</strong>
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetPinModalEmp(null)}
+                  className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
+                >
+                  បោះបង់
+                </button>
+                <button
+                  type="submit"
+                  className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md shadow-blue-500/20"
+                >
+                  រក្សាទុក PIN
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BULK RESET ALL EMPLOYEES PIN TO 1234 */}
+      {isBulkResetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 mx-auto flex items-center justify-center shadow-xs">
+              <KeyRound className="w-7 h-7" />
+            </div>
+            
+            <div>
+              <h3 className="font-bold text-slate-900 text-base">
+                កំណត់ PIN បុគ្គលិកទាំងអស់ឡើងវិញ?
+              </h3>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                សកម្មភាពនេះនឹងកំណត់លេខកូដសម្ងាត់ <strong>PIN របស់បុគ្គលិកទាំងអស់ ({employees.length} នាក់) ទៅជា «1234»</strong> វិញ។
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-left text-[11px] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>បុគ្គលិកទាំងអស់អាចប្រើប្រាស់ PIN <strong>1234</strong> ដើម្បីចូលប្រើប្រាស់បានភ្លាមៗ។</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsBulkResetModalOpen(false)}
+                className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs"
+              >
+                ទេ, បោះបង់
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkReset}
+                className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md shadow-blue-500/20"
+              >
+                បាទ/ចាស, កំណត់ទាំងអស់
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -903,8 +1243,15 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 <div className="font-mono font-extrabold text-base tracking-wider text-slate-900 mt-1">
                   {selectedQrEmployee.empId}
                 </div>
-                <p className="text-[9px] text-slate-500 mt-0.5">
-                  ប្រើប្រាស់សម្រាប់ស្កេន ចូល/ចេញ ការងារប្រចាំថ្ងៃ
+
+                {/* PIN Code Badge Display for easy employee handover */}
+                <div className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 bg-blue-50 border border-blue-200 rounded-full text-blue-800 text-[11px]">
+                  <KeyRound className="w-3 h-3 text-blue-600" />
+                  <span>កូដ PIN សម្ងាត់៖ <strong className="font-mono font-bold">{selectedQrEmployee.pinCode || '1234'}</strong></span>
+                </div>
+
+                <p className="text-[9px] text-slate-500 mt-2">
+                  ប្រើប្រាស់សម្រាប់ស្កេន ចូល/ចេញ ការងារ និងចូលប្រើប្រព័ន្ធស្វ័យសេវា
                 </p>
               </div>
 

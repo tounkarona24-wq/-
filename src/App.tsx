@@ -25,6 +25,7 @@ import { EmployeePortalView } from './components/EmployeePortalView';
 import { QrScannerModal } from './components/QrScannerModal';
 import { AttendanceSuccessModal } from './components/AttendanceSuccessModal';
 import { SelfCheckInModal } from './components/SelfCheckInModal';
+import { AddToHomeScreenModal, AddToHomeScreenBanner } from './components/AddToHomeScreenModal';
 
 export default function App() {
   // Authentication session state
@@ -36,6 +37,9 @@ export default function App() {
   // Admin Tab State
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Add to Home Screen Modal State
+  const [isAddToScreenOpen, setIsAddToScreenOpen] = useState(false);
 
   // App Data State
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -168,6 +172,9 @@ export default function App() {
   if (authSession.isAuthenticated && authSession.role === 'EMPLOYEE' && authSession.employee) {
     return (
       <>
+        {/* Add to Screen Banner */}
+        <AddToHomeScreenBanner onOpenModal={() => setIsAddToScreenOpen(true)} />
+
         <EmployeePortalView
           employee={authSession.employee}
           settings={settings}
@@ -180,6 +187,13 @@ export default function App() {
             setAuthSession(prev => ({ ...prev, employee: updated }));
             loadData();
           }}
+          onOpenAddToScreen={() => setIsAddToScreenOpen(true)}
+        />
+
+        {/* Add to Home Screen Modal Guide */}
+        <AddToHomeScreenModal
+          isOpen={isAddToScreenOpen}
+          onClose={() => setIsAddToScreenOpen(false)}
         />
 
         {/* Global Attendance Success Modal */}
@@ -200,32 +214,51 @@ export default function App() {
     // View 2.1: Employee Registration Form
     if (publicView === 'register') {
       return (
-        <div className="min-h-screen bg-[#F1F5F9] py-8 px-4 sm:px-6">
-          <div className="max-w-5xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setPublicView('login')}
-                className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>← ត្រឡប់ទៅផ្ទាំងចូលគណនី (Back to Login)</span>
-              </button>
-            </div>
+        <div className="min-h-screen bg-[#F1F5F9] flex flex-col">
+          {/* Add to Screen Banner */}
+          <AddToHomeScreenBanner onOpenModal={() => setIsAddToScreenOpen(true)} />
 
-            <EmployeeRegisterView
-              settings={settings}
-              onEmployeeRegistered={() => {
-                loadData();
-              }}
-              onNavigateToDashboard={() => setPublicView('login')}
-              onGoToEmployeePortal={(newEmployee) => {
-                handleEmployeeLoginSuccess(newEmployee);
-              }}
-              onOpenSelfCheckIn={() => {
-                setIsSelfCheckInOpen(true);
-              }}
-            />
+          <div className="flex-1 py-8 px-4 sm:px-6">
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setPublicView('login')}
+                  className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>← ត្រឡប់ទៅផ្ទាំងចូលគណនី (Back to Login)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAddToScreenOpen(true)}
+                  className="text-xs font-bold text-slate-700 hover:text-blue-700 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>📱 បន្ថែមលើអេក្រង់</span>
+                </button>
+              </div>
+
+              <EmployeeRegisterView
+                settings={settings}
+                onEmployeeRegistered={() => {
+                  loadData();
+                }}
+                onNavigateToDashboard={() => setPublicView('login')}
+                onGoToEmployeePortal={(newEmployee) => {
+                  handleEmployeeLoginSuccess(newEmployee);
+                }}
+                onOpenSelfCheckIn={() => {
+                  setIsSelfCheckInOpen(true);
+                }}
+              />
+            </div>
           </div>
+
+          {/* Add to Home Screen Modal */}
+          <AddToHomeScreenModal
+            isOpen={isAddToScreenOpen}
+            onClose={() => setIsAddToScreenOpen(false)}
+          />
 
           {/* Employee Self Check-In Modal */}
           <SelfCheckInModal
@@ -250,26 +283,45 @@ export default function App() {
     // View 2.2: Shared QR Station Kiosk Mode
     if (publicView === 'kiosk') {
       return (
-        <div className="min-h-screen bg-[#F1F5F9] p-4 sm:p-6">
-          <div className="max-w-5xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setPublicView('login')}
-                className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>← ផ្ទាំងចូលគណនី (Back to Login)</span>
-              </button>
-            </div>
+        <div className="min-h-screen bg-[#F1F5F9] flex flex-col">
+          {/* Add to Screen Banner */}
+          <AddToHomeScreenBanner onOpenModal={() => setIsAddToScreenOpen(true)} />
 
-            <SharedQrKioskView
-              settings={settings}
-              employees={employees}
-              onScanResult={handleScanResult}
-              onNavigateToSettings={() => setPublicView('login')}
-              onNavigateToRegister={() => setPublicView('register')}
-            />
+          <div className="flex-1 p-4 sm:p-6">
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setPublicView('login')}
+                  className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>← ផ្ទាំងចូលគណនី (Back to Login)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAddToScreenOpen(true)}
+                  className="text-xs font-bold text-slate-700 hover:text-blue-700 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>📱 បន្ថែមលើអេក្រង់</span>
+                </button>
+              </div>
+
+              <SharedQrKioskView
+                settings={settings}
+                employees={employees}
+                onScanResult={handleScanResult}
+                onNavigateToSettings={() => setPublicView('login')}
+                onNavigateToRegister={() => setPublicView('register')}
+              />
+            </div>
           </div>
+
+          {/* Add to Home Screen Modal */}
+          <AddToHomeScreenModal
+            isOpen={isAddToScreenOpen}
+            onClose={() => setIsAddToScreenOpen(false)}
+          />
 
           {/* Self check-in modal */}
           <SelfCheckInModal
@@ -293,14 +345,26 @@ export default function App() {
 
     // View 2.3: Login (Employee & Admin)
     return (
-      <div className="relative">
-        <LoginView
-          onLoginSuccess={handleAdminLoginSuccess}
-          onEmployeeLogin={handleEmployeeLoginSuccess}
-          settings={settings}
-          employees={employees}
-          onNavigateToRegister={() => setPublicView('register')}
-          onNavigateToKiosk={() => setPublicView('kiosk')}
+      <div className="relative min-h-screen flex flex-col bg-slate-900">
+        {/* Add to Screen Banner */}
+        <AddToHomeScreenBanner onOpenModal={() => setIsAddToScreenOpen(true)} />
+
+        <div className="flex-1 flex flex-col justify-center">
+          <LoginView
+            onLoginSuccess={handleAdminLoginSuccess}
+            onEmployeeLogin={handleEmployeeLoginSuccess}
+            settings={settings}
+            employees={employees}
+            onNavigateToRegister={() => setPublicView('register')}
+            onNavigateToKiosk={() => setPublicView('kiosk')}
+            onOpenAddToScreen={() => setIsAddToScreenOpen(true)}
+          />
+        </div>
+
+        {/* Add to Home Screen Modal */}
+        <AddToHomeScreenModal
+          isOpen={isAddToScreenOpen}
+          onClose={() => setIsAddToScreenOpen(false)}
         />
 
         {/* Global Self Check-in modal if triggered by query */}
@@ -336,6 +400,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-[#1E293B] flex flex-col font-sans selection:bg-blue-600 selection:text-white">
       
+      {/* Add to Screen Banner */}
+      <AddToHomeScreenBanner onOpenModal={() => setIsAddToScreenOpen(true)} />
+
       {/* Top Navigation Bar */}
       <Navbar
         auth={adminUser}
@@ -345,6 +412,7 @@ export default function App() {
         onToggleMobileSidebar={() => setIsMobileSidebarOpen(prev => !prev)}
         onToggleSound={handleToggleSound}
         isMobileSidebarOpen={isMobileSidebarOpen}
+        onOpenAddToScreen={() => setIsAddToScreenOpen(true)}
       />
 
       {/* Main Layout Body */}
@@ -363,6 +431,7 @@ export default function App() {
           stats={stats}
           isMobileOpen={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          onOpenAddToScreen={() => setIsAddToScreenOpen(true)}
         />
 
         {/* Dynamic Main Content View */}
@@ -489,6 +558,12 @@ export default function App() {
         isOpen={isSuccessModalOpen}
         onClose={() => setIsSuccessModalOpen(false)}
         result={scanResult}
+      />
+
+      {/* Add to Home Screen Modal */}
+      <AddToHomeScreenModal
+        isOpen={isAddToScreenOpen}
+        onClose={() => setIsAddToScreenOpen(false)}
       />
 
     </div>

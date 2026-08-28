@@ -5,7 +5,6 @@ import {
   CheckCircle2, 
   AlertCircle, 
   RefreshCw, 
-  Search, 
   Clock, 
   ShieldCheck, 
   UserCheck, 
@@ -44,8 +43,10 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
   onSuccess,
   onNavigateToRegister,
 }) => {
-  const [selectedEmpId, setSelectedEmpId] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [empInput, setEmpInput] = useState<string>('');
+  const [empPin, setEmpPin] = useState<string>('');
+  const [inputError, setInputError] = useState<string>('');
+  const [foundEmployee, setFoundEmployee] = useState<Employee | null>(null);
   
   // Geolocation state
   const [isLoadingLocation, setIsLoadingLocation] = useState<boolean>(true);
@@ -85,6 +86,10 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       fetchLocation();
+      setEmpInput('');
+      setEmpPin('');
+      setInputError('');
+      setFoundEmployee(null);
     }
   }, [isOpen, fetchLocation]);
 
@@ -97,25 +102,55 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
 
   const canProceed = !settings.officeLocation?.enabled || (userCoords && proximity.inRange);
 
-  // Filter active employees
+  // Active employees
   const activeEmployees = employees.filter(e => e.status === 'ACTIVE');
-  const filteredEmployees = activeEmployees.filter(e => 
-    e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    e.empId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    e.department.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    e.position.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
-  const selectedEmployee = activeEmployees.find(e => e.empId === selectedEmpId);
+  // Handle Verify Employee ID / Phone
+  const handleVerifyEmployee = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setInputError('');
 
-  // Check today's status for selected employee
+    const target = empInput.trim();
+    if (!target) {
+      setInputError('សូមបញ្ចូលលេខសម្គាល់បុគ្គលិក ឬលេខទូរស័ព្ទ!');
+      return;
+    }
+
+    const found = activeEmployees.find(
+      emp => 
+        emp.empId.toUpperCase() === target.toUpperCase() ||
+        emp.id === target ||
+        (emp.phone && emp.phone.replace(/\s+/g, '') === target.replace(/\s+/g, ''))
+    );
+
+    if (!found) {
+      setInputError(`រកមិនឃើញបុគ្គលិកដែលមានលេខសម្គាល់ ឬលេខទូរស័ព្ទ "${target}" ទេ!`);
+      setFoundEmployee(null);
+      return;
+    }
+
+    if (found.pinCode && found.pinCode.trim() !== '') {
+      if (!empPin.trim()) {
+        setInputError('គណនីនេះមាន PIN សម្ងាត់។ សូមបញ្ចូលលេខកូដ PIN 4 ខ្ទង់!');
+        return;
+      }
+      if (found.pinCode.trim() !== empPin.trim()) {
+        setInputError('លេខកូដសម្ងាត់ PIN មិនត្រឹមត្រូវទេ!');
+        return;
+      }
+    }
+
+    setFoundEmployee(found);
+  };
+
+  // Check today's status for found employee
   const todayRecords = StorageService.getAttendanceRecords().filter(r => r.date === getTodayDateString());
-  const selectedRecord = selectedEmployee 
-    ? todayRecords.find(r => r.empId.toUpperCase() === selectedEmployee.empId.toUpperCase())
+  const selectedRecord = foundEmployee 
+    ? todayRecords.find(r => r.empId.toUpperCase() === foundEmployee.empId.toUpperCase())
     : undefined;
 
   const handleSelfCheckIn = () => {
-    if (!selectedEmployee) return;
+    if (!foundEmployee) return;
 
     if (settings.officeLocation?.enabled && !canProceed) {
       alert(`មិនអាចកត់ត្រាវត្តមានបានទេ៖ ${proximity.message}`);
@@ -134,7 +169,7 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
       } : undefined;
 
       const result = StorageService.processQrScan(
-        selectedEmployee.empId,
+        foundEmployee.empId,
         nowStr,
         getTodayDateString(),
         locationData,
@@ -283,101 +318,61 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
             </div>
           )}
 
-          {/* Employee Selection */}
+          {/* Employee ID & Verification Form */}
           <div className="space-y-3">
-            <label className="block text-xs font-bold text-slate-800">
-              ជ្រើសរើស ឬស្វែងរកឈ្មោះបុគ្គលិក (Select Your Name)៖
-            </label>
-
-            {/* Search input */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ស្វែងរកតាមឈ្មោះ, ID (ឧ. EMP-001), ផ្នែក..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white"
-              />
-            </div>
-
-            {/* Employee List Chips / Grid */}
-            <div className="max-h-48 overflow-y-auto space-y-1.5 border border-slate-200 rounded-xl p-2 bg-slate-50/50">
-              {filteredEmployees.length === 0 ? (
-                <div className="text-center py-5 space-y-2">
-                  <p className="text-xs text-slate-500">រកមិនឃើញបុគ្គលិកតាមការស្វែងរកនេះទេ</p>
-                  {onNavigateToRegister && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onNavigateToRegister();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
-                    >
-                      <span>+ ចុះឈ្មោះបុគ្គលិកថ្មីនៅទីនេះ</span>
-                    </button>
-                  )}
+            <form onSubmit={handleVerifyEmployee} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  លេខសម្គាល់បុគ្គលិក ឬលេខទូរស័ព្ទ (Employee ID / Phone)៖
+                </label>
+                <div className="relative">
+                  <UserCheck className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={empInput}
+                    onChange={(e) => {
+                      setEmpInput(e.target.value);
+                      if (foundEmployee) setFoundEmployee(null);
+                      setInputError('');
+                    }}
+                    placeholder="ឧ. EMP-001 ឬ 012345678"
+                    className="w-full pl-9 pr-24 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white"
+                  />
+                  <button
+                    type="submit"
+                    className="absolute right-1 top-1 bottom-1 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    ផ្ទៀងផ្ទាត់
+                  </button>
                 </div>
-              ) : (
-                filteredEmployees.map(emp => {
-                  const isSelected = selectedEmpId === emp.empId;
-                  const empRec = todayRecords.find(r => r.empId.toUpperCase() === emp.empId.toUpperCase());
-                  
-                  return (
-                    <div
-                      key={emp.empId}
-                      onClick={() => setSelectedEmpId(emp.empId)}
-                      className={`p-2.5 rounded-lg border flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                        isSelected 
-                          ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-xs' 
-                          : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={emp.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=80'}
-                          alt={emp.name}
-                          className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-xs truncate">{emp.name}</span>
-                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                              {emp.empId}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-slate-500 truncate">{emp.position}</p>
-                        </div>
-                      </div>
+              </div>
 
-                      {/* Status pill */}
-                      <div className="shrink-0 text-right">
-                        {empRec ? (
-                          empRec.checkOut ? (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                              ចេញរួច ({empRec.checkOut})
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              បានចូល ({empRec.checkIn})
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-500">
-                            មិនទាន់ចូល
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+              {/* Optional PIN Input */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  លេខកូដសម្ងាត់ PIN (ប្រសិនបើមាន)៖
+                </label>
+                <input
+                  type="password"
+                  maxLength={6}
+                  value={empPin}
+                  onChange={(e) => setEmpPin(e.target.value)}
+                  placeholder="បញ្ចូល PIN 4 ខ្ទង់"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white"
+                />
+              </div>
+            </form>
+
+            {inputError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{inputError}</span>
+              </div>
+            )}
           </div>
 
           {/* Selected Employee Preview Action Card */}
-          {selectedEmployee && (
+          {foundEmployee && (
             <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl space-y-3 animate-fadeIn">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700">ស្ថានភាពថ្ងៃនេះ៖</span>
@@ -392,14 +387,14 @@ export const SelfCheckInModal: React.FC<SelfCheckInModalProps> = ({
 
               <div className="flex items-center gap-3 bg-white p-3 rounded-lg border border-slate-200">
                 <img
-                  src={selectedEmployee.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
-                  alt={selectedEmployee.name}
+                  src={foundEmployee.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                  alt={foundEmployee.name}
                   className="w-12 h-12 rounded-lg object-cover border border-slate-200"
                 />
                 <div className="min-w-0 flex-1">
-                  <h4 className="font-bold text-slate-900 text-sm">{selectedEmployee.name}</h4>
-                  <p className="text-xs text-blue-700 font-medium">{selectedEmployee.position}</p>
-                  <p className="text-[11px] text-slate-500">{selectedEmployee.department}</p>
+                  <h4 className="font-bold text-slate-900 text-sm">{foundEmployee.name}</h4>
+                  <p className="text-xs text-blue-700 font-medium">{foundEmployee.position}</p>
+                  <p className="text-[11px] text-slate-500">{foundEmployee.department}</p>
                 </div>
               </div>
 

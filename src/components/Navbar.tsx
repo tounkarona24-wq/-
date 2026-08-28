@@ -9,7 +9,9 @@ import {
   Menu, 
   X, 
   Building2,
-  Sparkles
+  Sparkles,
+  Smartphone,
+  Download
 } from 'lucide-react';
 import { AdminUser, WorkplaceSettings } from '../types';
 import { formatKhmerDate, getCurrentTimeString } from '../utils/khmerDate';
@@ -22,6 +24,7 @@ interface NavbarProps {
   onToggleMobileSidebar: () => void;
   onToggleSound: () => void;
   isMobileSidebarOpen: boolean;
+  onOpenAddToScreen?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -32,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleMobileSidebar,
   onToggleSound,
   isMobileSidebarOpen,
+  onOpenAddToScreen,
 }) => {
   const [time, setTime] = useState<string>(getCurrentTimeString());
   const [date, setDate] = useState<string>(formatKhmerDate());
@@ -106,6 +110,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden sm:inline">ស្កេន QR វត្តមាន</span>
               <span className="sm:hidden font-semibold">ស្កេន QR</span>
             </button>
+
+            {/* Add to Screen / Install Button */}
+            {onOpenAddToScreen && (
+              <button
+                type="button"
+                onClick={onOpenAddToScreen}
+                title="បន្ថែមទៅអេក្រង់ដើម (Add to Home Screen)"
+                className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-all cursor-pointer shadow-2xs"
+              >
+                <Smartphone className="w-4 h-4 text-blue-600" />
+                <span className="hidden md:inline">បន្ថែមលើអេក្រង់</span>
+              </button>
+            )}
 
             {/* Sound Mute/Unmute */}
             <button

@@ -1,0 +1,24 @@
+{
+  "name": "ប្រព័ន្ធគ្រប់គ្រងវត្តមានបុគ្គលិក - AMS PRO",
+  "short_name": "AMS វត្តមាន",
+  "description": "ប្រព័ន្ធកត់ត្រាវត្តមានបុគ្គលិក ស្កេន QR Code ចូលនិងចេញការងារ និងគ្រប់គ្រងបុគ្គលិក",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

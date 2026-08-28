@@ -8,7 +8,9 @@ import {
   Settings, 
   ShieldCheck,
   ChevronRight,
-  UserPlus
+  UserPlus,
+  Smartphone,
+  Download
 } from 'lucide-react';
 import { ActiveTab, AttendanceStats } from '../types';
 
@@ -18,6 +20,7 @@ interface SidebarProps {
   stats: AttendanceStats;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  onOpenAddToScreen?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -26,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   stats,
   isMobileOpen,
   onCloseMobile,
+  onOpenAddToScreen,
 }) => {
   const navItems = [
     {
@@ -186,6 +190,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
           </div>
+
+          {/* Add to Home Screen Quick Action */}
+          {onOpenAddToScreen && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAddToScreen();
+                onCloseMobile();
+              }}
+              className="w-full p-2.5 rounded-xl bg-gradient-to-r from-blue-900/60 to-indigo-900/60 border border-blue-500/30 hover:border-blue-400/50 flex items-center justify-between text-left transition-all cursor-pointer group shadow-xs"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-white group-hover:text-blue-300 transition-colors">
+                    បន្ថែមលើអេក្រង់
+                  </p>
+                  <p className="text-[10px] text-blue-200/70">
+                    Add to Home Screen
+                  </p>
+                </div>
+              </div>
+              <Download className="w-3.5 h-3.5 text-blue-400 group-hover:translate-y-0.5 transition-transform" />
+            </button>
+          )}
 
           {/* Quick Rules Card */}
           <div className="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3.5 space-y-2">
